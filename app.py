@@ -109,10 +109,8 @@ def run_prediction(config, pil_img):
 
 
 
-# ---- EDIT THESE TWO LINES FOR THE FOOTER --------------------------------
 YOUR_NAME = "Fawad Ahmad"
 GITHUB_URL = "https://github.com/FawadAhmad-bilal"
-# --------------------------------------------------------------------------
 
 CUSTOM_CSS = """
 <style>
