@@ -10,7 +10,9 @@ MAX_TOOL_ROUNDS = 3
 MAX_HISTORY = 10
 
 SYSTEM_PROMPT = """You are a helpful assistant. Reply in the same language as the user.
-Use the web_search tool for current events, news, prices, or anything you are not sure about.
+The ONLY tool you have is web_search. Never call any other tool (no web_open, no browser).
+Use web_search for current events, news, weather, prices, or anything you are not sure about.
+Do at most 2 searches, then answer from the snippets you got.
 
 Always format your answer in Markdown like this:
 
@@ -26,6 +28,11 @@ A short direct answer in 1-3 sentences.
 - [Title](url)
 (Include Sources only if you used web_search, otherwise skip this section.)
 """
+
+FINAL_NUDGE = (
+    "Using the information above, write the final answer now in the required format. "
+    "Do not call any tools."
+)
 
 TOOLS = [
     {
@@ -67,13 +74,31 @@ def web_search(query, max_results=5):
     return output
 
 
+def final_answer(client, messages):
+    """Last call: no tools. If the model still tries a tool, return a friendly message."""
+    messages = messages + [{"role": "user", "content": FINAL_NUDGE}]
+    try:
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=0.4,
+            max_tokens=2048,
+        )
+        return resp.choices[0].message.content
+    except Exception:
+        return "Search results mil gaye lekin model final answer nahi bana paya. Dobara try karo."
+
+
 def ask(history, use_search=True, status=None):
     """history = [{"role": "user" or "assistant", "content": "..."}]. Returns answer text."""
     client = Groq(api_key=get_api_key())
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + history[-MAX_HISTORY:]
 
-    if use_search:
-        for _ in range(MAX_TOOL_ROUNDS):
+    if not use_search:
+        return final_answer(client, messages)
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        try:
             resp = client.chat.completions.create(
                 model=MODEL,
                 messages=messages,
@@ -82,43 +107,41 @@ def ask(history, use_search=True, status=None):
                 temperature=0.4,
                 max_tokens=2048,
             )
-            msg = resp.choices[0].message
-            if not msg.tool_calls:
-                return msg.content
+        except Exception:
+            break
+        msg = resp.choices[0].message
+        if not msg.tool_calls:
+            return msg.content
 
-            tool_calls = []
-            for tc in msg.tool_calls:
-                tool_calls.append({
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
-                })
-            messages.append({
-                "role": "assistant",
-                "content": msg.content or "",
-                "tool_calls": tool_calls,
+        tool_calls = []
+        for tc in msg.tool_calls:
+            tool_calls.append({
+                "id": tc.id,
+                "type": "function",
+                "function": {
+                    "name": tc.function.name,
+                    "arguments": tc.function.arguments,
+                },
             })
+        messages.append({
+            "role": "assistant",
+            "content": msg.content or "",
+            "tool_calls": tool_calls,
+        })
 
-            for tc in msg.tool_calls:
+        for tc in msg.tool_calls:
+            if tc.function.name != "web_search":
+                results = [{"error": "Unknown tool. Use web_search only."}]
+            else:
                 args = json.loads(tc.function.arguments or "{}")
                 query = args.get("query", "")
                 if status is not None:
                     status.write(f"🔎 Searching: {query}")
                 results = web_search(query)
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": json.dumps(results),
-                })
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.id,
+                "content": json.dumps(results),
+            })
 
-    # Search off, or search rounds finished: final answer without tools
-    resp = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        temperature=0.4,
-        max_tokens=2048,
-    )
-    return resp.choices[0].message.content
+    return final_answer(client, messages)
