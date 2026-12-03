@@ -10,3 +10,4 @@ docx2txt
 langchain-community
 langchain-text-splitters
 faiss-cpu
+pyarrow<25
