@@ -13,13 +13,12 @@ from keras.applications.vgg16 import preprocess_input as vgg_preprocess
 
 from grad_cam import make_gradcam_heatmap, overlay_heatmap
 
-# RAG engine: choose ONE of these two lines. Both give the same three functions.
-# If its packages are missing, the diagnostics still work and the RAG page explains the problem.
+# RAG engine (LangChain version, file: rag_engine_langchain.py).
+# If it cannot load for any reason, the diagnostics still work and the RAG page explains the problem.
 try:
-    from rag_engine_scratch import list_documents, load_index, search
-    # from rag_engine_langchain import list_documents, load_index, search
+    from rag_engine_langchain import list_documents, load_index, search
     RAG_IMPORT_ERROR = None
-except ImportError as exc:
+except Exception as exc:
     RAG_IMPORT_ERROR = exc
 
 # 1) MODEL LOGIC — same as before, nothing here changes prediction behavior
@@ -524,7 +523,11 @@ def render_rag_page():
     )
 
     if RAG_IMPORT_ERROR is not None:
-        st.error(f"The RAG engine could not start because a package is missing: {RAG_IMPORT_ERROR}")
+        st.error(
+            f"The RAG engine could not start: {RAG_IMPORT_ERROR}. "
+            "Check that rag_engine_langchain.py is in the same folder as app.py "
+            "and that requirements.txt lists the RAG packages."
+        )
         return
 
     files = list_documents()
