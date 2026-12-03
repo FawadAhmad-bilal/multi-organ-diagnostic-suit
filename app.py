@@ -1,30 +1,21 @@
-import html
 import os
+
 import numpy as np
 import streamlit as st
-from PIL import Image
 import tensorflow as tf
-from tensorflow import keras
-from keras.applications.resnet50 import preprocess_input as resnet_preprocess
-from keras.applications.mobilenet_v2 import preprocess_input as mobilenet_preprocess
+from PIL import Image
 from keras.applications.efficientnet import preprocess_input as efficientnet_preprocess
+from keras.applications.mobilenet_v2 import preprocess_input as mobilenet_preprocess
+from keras.applications.resnet50 import preprocess_input as resnet_preprocess
 from keras.applications.vgg16 import preprocess_input as vgg_preprocess
 
-
+from chatbot_engine import ask, get_api_key
 from grad_cam import make_gradcam_heatmap, overlay_heatmap
 
-# RAG engine (LangChain version, file: rag_engine_langchain.py).
-# If it cannot load for any reason, the diagnostics still work and the RAG page explains the problem.
-try:
-    from rag_engine_langchain import list_documents, load_index, search
-    RAG_IMPORT_ERROR = None
-except Exception as exc:
-    RAG_IMPORT_ERROR = exc
-
-# 1) MODEL LOGIC — same as before, nothing here changes prediction behavior
-
+# ---------------------------------------------------------------------------
+# 1) MODEL LOGIC
+# ---------------------------------------------------------------------------
 MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
-
 
 LAST_CONV_EYE = "conv5_block3_out"
 
@@ -82,16 +73,14 @@ CLASS_DESCRIPTIONS = {
 }
 
 
-@st.cache_resource(show_spinner="Loading model...")
+@st.cache_resource(show_spinner="Loading model...", max_entries=1)
 def load_model(path):
-    return tf.keras.models.load_model(path)
+    return tf.keras.models.load_model(path, compile=False)
 
 
 def preprocess_image(pil_img, img_size, preprocess_fn):
     """Resize + apply the SAME preprocessing the model saw during training.
-    Returns both the model-ready batch and the plain 0-255 array used for
-    Grad-CAM's visual overlay (they must NOT be the same array — the overlay
-    needs raw pixel values, not ImageNet-normalized ones)."""
+    Returns the model-ready batch and the raw 0-255 array for the Grad-CAM overlay."""
     resized = pil_img.convert("RGB").resize(img_size)
     raw_array = np.array(resized).astype("float32")
     batch = np.expand_dims(raw_array.copy(), axis=0)
@@ -100,7 +89,6 @@ def preprocess_image(pil_img, img_size, preprocess_fn):
 
 
 def run_prediction(config, pil_img):
-    """Pure logic: no st.* calls in here, so it can't break from UI edits."""
     model = load_model(config["path"])
     batch, raw_array = preprocess_image(pil_img, config["img_size"], config["preprocess"])
     preds = model.predict(batch, verbose=0)[0]
@@ -116,14 +104,13 @@ def run_prediction(config, pil_img):
     }
 
 
-
-# ---- EDIT THESE TWO LINES FOR THE FOOTER --------------------------------
+# ---- FOOTER ---------------------------------------------------------------
 YOUR_NAME = "Fawad Ahmad"
 GITHUB_URL = "https://github.com/FawadAhmad-bilal"
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 SECTION_DIAGNOSTICS = "🩺 Diagnostics"
-SECTION_DOCUMENTS = "📚 Ask the Documents"
+SECTION_CHAT = "💬 AI Chatbot"
 
 CUSTOM_CSS = """
 <style>
@@ -143,36 +130,24 @@ CUSTOM_CSS = """
 
 html, body, [class*="css"]  { font-family: 'Inter', sans-serif; }
 
-/* Page background */
 .stApp {
     background: radial-gradient(1200px 600px at 10% -10%, #12213a 0%, var(--bg) 45%) fixed;
     color: var(--text);
 }
 
-/* Hide Streamlit's default chrome so the app doesn't look like a default demo.
-   IMPORTANT: the header must stay visible (not visibility:hidden) because
-   the sidebar's collapse/expand arrow lives inside it in current Streamlit
-   versions. Hiding the whole header hides that arrow too, with no way to
-   bring a collapsed sidebar back. Instead, make it blend into the page:
-   transparent background, no border, and hide only the hamburger menu icon
-   and the "Made with Streamlit" footer text specifically. */
 #MainMenu, footer { visibility: hidden; height: 0; }
 header[data-testid="stHeader"] { background: transparent; }
 .block-container { padding-top: 1rem; padding-bottom: 3rem; max-width: 1150px; }
 
-/* ---------------- Sidebar ---------------- */
 section[data-testid="stSidebar"] {
     background: var(--panel);
     border-right: 1px solid var(--border);
 }
-section[data-testid="stSidebar"] .stRadio label {
-    font-size: 0.95rem;
-}
+section[data-testid="stSidebar"] .stRadio label { font-size: 0.95rem; }
 section[data-testid="stSidebar"] h1,
 section[data-testid="stSidebar"] h2,
 section[data-testid="stSidebar"] h3 { color: var(--text); }
 
-/* ---------------- Hero header ---------------- */
 .hero {
     display: flex;
     align-items: center;
@@ -196,13 +171,8 @@ section[data-testid="stSidebar"] h3 { color: var(--text); }
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
 }
-.hero-tagline {
-    margin: 4px 0 0 0;
-    color: var(--muted);
-    font-size: 0.95rem;
-}
+.hero-tagline { margin: 4px 0 0 0; color: var(--muted); font-size: 0.95rem; }
 
-/* ---------------- Section / card ---------------- */
 .card {
     background: var(--panel);
     border: 1px solid var(--border);
@@ -226,7 +196,6 @@ section[data-testid="stSidebar"] h3 { color: var(--text); }
     font-weight: 600;
 }
 
-/* ---------------- Upload widget ---------------- */
 [data-testid="stFileUploaderDropzone"] {
     background: var(--panel-alt) !important;
     border: 1.5px dashed var(--border) !important;
@@ -234,7 +203,6 @@ section[data-testid="stSidebar"] h3 { color: var(--text); }
 }
 [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--accent) !important; }
 
-/* ---------------- Result card ---------------- */
 .result-card {
     background: linear-gradient(135deg, rgba(45,212,191,0.10) 0%, rgba(56,189,248,0.06) 100%);
     border: 1px solid rgba(45,212,191,0.35);
@@ -242,20 +210,10 @@ section[data-testid="stSidebar"] h3 { color: var(--text); }
     padding: 22px 24px;
     margin-bottom: 22px;
 }
-.result-class {
-    font-size: 1.5rem;
-    font-weight: 800;
-    color: var(--accent);
-    margin: 0;
-}
-.result-confidence {
-    color: var(--muted);
-    font-size: 0.95rem;
-    margin: 2px 0 0 0;
-}
+.result-class { font-size: 1.5rem; font-weight: 800; color: var(--accent); margin: 0; }
+.result-confidence { color: var(--muted); font-size: 0.95rem; margin: 2px 0 0 0; }
 .result-desc { color: var(--text); opacity: 0.85; margin-top: 8px; font-size: 0.9rem; }
 
-/* ---------------- Custom probability bars ---------------- */
 .prob-row { margin-bottom: 10px; }
 .prob-label {
     display: flex;
@@ -278,41 +236,6 @@ section[data-testid="stSidebar"] h3 { color: var(--text); }
 }
 .prob-fill.top { background: linear-gradient(90deg, var(--accent), #6ee7d8); }
 
-/* ---------------- Disclaimer ---------------- */
-.disclaimer {
-    border: 1px solid rgba(248,113,113,0.35);
-    background: rgba(248,113,113,0.06);
-    border-radius: 12px;
-    padding: 12px 16px;
-    color: var(--danger);
-    font-size: 0.82rem;
-}
-
-/* ---------------- Document Q&A (RAG) ---------------- */
-.cite-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--accent);
-    border-radius: 12px;
-    padding: 14px 18px;
-    margin-bottom: 12px;
-    font-size: 0.95rem;
-    line-height: 1.6;
-}
-.cite-meta { margin-top: 8px; }
-.badge {
-    display: inline-block;
-    background: #0f766e;
-    color: #fff;
-    padding: 2px 10px;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    margin-right: 8px;
-}
-.badge-muted { background: var(--panel-alt); color: var(--muted); border: 1px solid var(--border); }
-.kb-file { color: var(--text); font-size: 0.88rem; line-height: 1.9; word-break: break-all; }
-
-/* ---------------- Footer ---------------- */
 .app-footer {
     text-align: center;
     color: var(--muted);
@@ -349,13 +272,17 @@ def render_hero():
     )
 
 
+def module_label(name):
+    return f"{MODEL_CONFIGS[name]['icon']}  {name}"
+
+
 def render_sidebar():
     """Returns (module_name, config, show_gradcam)."""
     st.sidebar.markdown("### 🧭 Diagnostic Module")
     module = st.sidebar.radio(
         "Choose an organ / scan type",
         list(MODEL_CONFIGS.keys()),
-        format_func=lambda name: f"{MODEL_CONFIGS[name]['icon']}  {name}",
+        format_func=module_label,
         label_visibility="collapsed",
     )
     config = MODEL_CONFIGS[module]
@@ -416,6 +343,7 @@ def render_result_card(result, config):
     confidence = result["confidence"]
     short_code = pred_class.split(" ")[0].lower()
     description = CLASS_DESCRIPTIONS.get(short_code, "")
+    desc_html = f'<p class="result-desc">{description}</p>' if description else ""
 
     st.markdown(
         f"""
@@ -423,7 +351,7 @@ def render_result_card(result, config):
             <div class="card-label">Prediction</div>
             <p class="result-class">{pred_class}</p>
             <p class="result-confidence">{confidence:.2f}% confidence</p>
-            {f'<p class="result-desc">{description}</p>' if description else ''}
+            {desc_html}
         </div>
         """,
         unsafe_allow_html=True,
@@ -459,7 +387,7 @@ def render_footer():
 
 
 # ---------------------------------------------------------------------------
-# Section 1: Diagnostics (your original page, unchanged except it is now a function)
+# Section 1: Diagnostics
 # ---------------------------------------------------------------------------
 def run_diagnostics():
     module, config, show_gradcam = render_sidebar()
@@ -493,90 +421,57 @@ def run_diagnostics():
 
 
 # ---------------------------------------------------------------------------
-# Section 2: Ask the Documents (RAG)
+# Section 2: AI Chatbot (Groq + web search)
 # ---------------------------------------------------------------------------
-def render_knowledge_base_sidebar(files):
-    st.sidebar.markdown("### 📂 Knowledge Base")
-    if not files:
-        st.sidebar.warning("No documents found.")
-        return
-    rows = "".join(f'<div class="kb-file">📄 {html.escape(name)}</div>' for name in files)
-    st.sidebar.markdown(
-        f'<div class="card-label">{len(files)} document(s)</div>{rows}',
-        unsafe_allow_html=True,
-    )
-
-
-def render_rag_page():
+def render_chat_page():
     st.markdown(
         """
         <div class="card">
-            <h3>📚 Ask the Documents</h3>
+            <h3>💬 AI Chatbot</h3>
             <p style="color: var(--muted); font-size: 0.88rem; margin-top: -6px;">
-                Type a question. The app searches the project documents and shows the best
-                matching sentences with their source file and page. Nothing is invented:
-                every sentence is quoted from a document.
+                Powered by Groq (GPT-OSS 120B) with live web search.
             </p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    if RAG_IMPORT_ERROR is not None:
-        st.error(
-            f"The RAG engine could not start: {RAG_IMPORT_ERROR}. "
-            "Check that rag_engine_langchain.py is in the same folder as app.py "
-            "and that requirements.txt lists the RAG packages."
-        )
+    if not get_api_key():
+        st.error("GROQ_API_KEY not found. Add it in Streamlit secrets.")
         return
 
-    files = list_documents()
-    render_knowledge_base_sidebar(files)
-    if not files:
-        st.warning(
-            "No documents found. Put your files (.pdf, .docx, .txt, .md) in a folder named "
-            "`documents` next to app.py."
-        )
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+
+    st.sidebar.markdown("### ⚙️ Chat Settings")
+    use_search = st.sidebar.checkbox("🌐 Web search", value=True)
+    if st.sidebar.button("🗑️ Clear chat"):
+        st.session_state.chat_history = []
+        st.rerun()
+
+    for m in st.session_state.chat_history:
+        with st.chat_message(m["role"]):
+            st.markdown(m["content"])
+
+    prompt = st.chat_input("Ask anything...")
+    if not prompt:
         return
 
-    try:
-        with st.spinner("Loading knowledge base (first time only)..."):
-            index = load_index()
-    except Exception as exc:
-        st.error(f"Could not load the knowledge base: {exc}")
-        return
+    st.session_state.chat_history.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
 
-    question = st.text_input("Your question", placeholder="e.g. What is transfer learning?")
-    if not question.strip():
-        st.info("💡 Type a question above and press Enter.")
-        return
+    with st.chat_message("assistant"):
+        try:
+            with st.status("Thinking...", expanded=True) as status:
+                answer = ask(st.session_state.chat_history, use_search, status)
+                status.update(label="Done", state="complete", expanded=False)
+        except Exception as exc:
+            st.error(f"Error: {exc}")
+            return
+        st.markdown(answer)
 
-    with st.spinner("Searching documents..."):
-        results, sources = search(question, index)
-
-    if not results:
-        st.warning("No relevant information found in the documents. Try different words.")
-        return
-
-    st.markdown("#### Matching information")
-    for r in results:
-        st.markdown(
-            f"""
-            <div class="cite-card">
-                {html.escape(r['text'])}
-                <div class="cite-meta">
-                    <span class="badge">{html.escape(r['label'])}</span>
-                    <span class="badge badge-muted">{r['score'] * 100:.0f}% match</span>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("#### Sources")
-    for s in sources:
-        with st.expander(s["label"]):
-            st.write(s["text"])
+    st.session_state.chat_history.append({"role": "assistant", "content": answer})
 
 
 def main():
@@ -588,17 +483,16 @@ def main():
     inject_css()
     render_hero()
 
-    # Only the chosen section runs, so asking a question never recomputes a prediction.
     st.sidebar.markdown("### 🧩 Section")
     section = st.sidebar.radio(
-        "Section", [SECTION_DIAGNOSTICS, SECTION_DOCUMENTS], label_visibility="collapsed"
+        "Section", [SECTION_DIAGNOSTICS, SECTION_CHAT], label_visibility="collapsed"
     )
     st.sidebar.markdown("---")
 
     if section == SECTION_DIAGNOSTICS:
         run_diagnostics()
     else:
-        render_rag_page()
+        render_chat_page()
 
     render_footer()
 
