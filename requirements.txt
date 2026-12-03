@@ -1,13 +1,9 @@
 streamlit>=1.32
 tensorflow-cpu==2.20.0
+keras==3.13.2
 numpy
 pillow
 matplotlib
-keras==3.13.2
-pypdf
-fastembed
-docx2txt
-langchain-community
-langchain-text-splitters
-faiss-cpu
 pyarrow<25
+groq
+ddgs
