@@ -105,7 +105,7 @@ def run_prediction(config, pil_img):
 
 
 # ---- FOOTER ---------------------------------------------------------------
-YOUR_NAME = "Fawad Ahmad,Rayyan Bacha,Hasham khitab,Aftab ullah"
+YOUR_NAME = "Rayyan Bacha,Hasham khitab,Aftab ullah and Fawad Ahmad,"
 GITHUB_URL = "https://github.com/FawadAhmad-bilal"
 # ---------------------------------------------------------------------------
 
