@@ -19,15 +19,6 @@ five different diagnostic tasks using transfer learning, and visualizes
 
 🔗 **[Live Demo](https://multi-organ-diagnostic-suit.streamlit.app)**
 
-## 📸 Preview
-
-> _Add a screenshot or screen recording of the dashboard here once deployed
-> — recruiters and reviewers open this before anything else._
->
-> `![App preview](docs/preview.png)`
-
----
-
 ## 🧠 What it does
 
 Upload a medical image, pick the matching module in the sidebar, and the
